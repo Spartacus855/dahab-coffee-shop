@@ -11,6 +11,7 @@ import {
   ArrowLeft,
   Clock,
   X,
+  ExternalLink,
 } from 'lucide-react';
 import { useShop } from '@/context/ShopContext';
 import {
@@ -20,7 +21,7 @@ import {
   formatMAD,
   Product,
 } from '@/data/catalog';
-import { dahabStores } from '@/data/stores';
+import { dahabStores, openDahabStores } from '@/data/stores';
 
 export function Storefront() {
   const {
@@ -42,6 +43,10 @@ export function Storefront() {
 
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
   const [cityFilter, setCityFilter] = useState<string>('all');
+  const [storeSearch, setStoreSearch] = useState<string>('');
+  const [showAllStores, setShowAllStores] = useState<boolean>(false);
+  const [modalStoreSearch, setModalStoreSearch] = useState<string>('');
+  const [modalCityFilter, setModalCityFilter] = useState<string>('all');
 
   const ArrowIcon = locale === 'ar' ? ArrowLeft : ArrowRight;
 
@@ -72,15 +77,46 @@ export function Storefront() {
   }, [universeFilter, categoryFilter, searchQuery]);
 
   const storeCities = useMemo(() => {
-    const seen = new Map<string, { fr: string; ar: string }>();
-    dahabStores.forEach((s) => seen.set(s.city.fr, s.city));
-    return Array.from(seen.values());
+    const counts = new Map<string, { fr: string; ar: string; count: number }>();
+    dahabStores.forEach((s) => {
+      const existing = counts.get(s.city.fr);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        counts.set(s.city.fr, { fr: s.city.fr, ar: s.city.ar, count: 1 });
+      }
+    });
+    return Array.from(counts.values()).sort((a, b) => b.count - a.count);
   }, []);
 
   const filteredStores = useMemo(() => {
-    if (cityFilter === 'all') return dahabStores;
-    return dahabStores.filter((s) => s.city.fr === cityFilter);
-  }, [cityFilter]);
+    const q = storeSearch.trim().toLowerCase();
+    return dahabStores.filter((s) => {
+      if (cityFilter !== 'all' && s.city.fr !== cityFilter) return false;
+      if (!q) return true;
+      return `${s.name.fr} ${s.name.ar} ${s.city.fr} ${s.city.ar} ${s.address.fr}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [cityFilter, storeSearch]);
+
+  const displayedStores = useMemo(() => {
+    if (showAllStores || cityFilter !== 'all' || storeSearch.trim() !== '') {
+      return filteredStores;
+    }
+    return filteredStores.slice(0, 12);
+  }, [filteredStores, showAllStores, cityFilter, storeSearch]);
+
+  const modalFilteredOpenStores = useMemo(() => {
+    const q = modalStoreSearch.trim().toLowerCase();
+    return openDahabStores.filter((s) => {
+      if (modalCityFilter !== 'all' && s.city.fr !== modalCityFilter) return false;
+      if (!q) return true;
+      return `${s.name.fr} ${s.name.ar} ${s.city.fr} ${s.city.ar} ${s.address.fr}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [modalCityFilter, modalStoreSearch]);
 
   const handleCardAction = (product: Product) => {
     if (product.variants.length === 1 && !product.grindSelectable) {
@@ -382,7 +418,7 @@ export function Storefront() {
         </div>
       </section>
 
-      {/* STORES LOCATOR SECTION */}
+      {/* STORES LOCATOR SECTION (ALL 140 OFFICIAL STORES ACROSS 27 CITIES) */}
       <section className="stores-section" id="stores">
         <div className="container">
           <div className="section-header">
@@ -390,6 +426,17 @@ export function Storefront() {
               <p className="hero-eyebrow">{t.storesSection.eyebrow}</p>
               <h2 className="section-title">{t.storesSection.title}</h2>
               <p className="section-subtitle">{t.storesSection.desc}</p>
+            </div>
+            <div className="search-box">
+              <Search size={17} />
+              <input
+                id="store-search-input"
+                type="search"
+                className="search-input"
+                placeholder={t.storeBar.searchStorePlaceholder}
+                value={storeSearch}
+                onChange={(e) => setStoreSearch(e.target.value)}
+              />
             </div>
           </div>
 
@@ -399,7 +446,7 @@ export function Storefront() {
               className={`cat-pill ${cityFilter === 'all' ? 'active' : ''}`}
               onClick={() => setCityFilter('all')}
             >
-              {t.storeBar.allCities}
+              {t.storeBar.allCities} ({dahabStores.length})
             </button>
             {storeCities.map((city) => (
               <button
@@ -408,14 +455,15 @@ export function Storefront() {
                 className={`cat-pill ${cityFilter === city.fr ? 'active' : ''}`}
                 onClick={() => setCityFilter(city.fr)}
               >
-                {city[locale]}
+                {city[locale]} ({city.count})
               </button>
             ))}
           </div>
 
           <div className="stores-grid">
-            {filteredStores.map((store) => {
+            {displayedStores.map((store) => {
               const isSelected = selectedStore.id === store.id;
+              const isOpen = store.status === 'open';
               return (
                 <div
                   key={store.id}
@@ -423,7 +471,19 @@ export function Storefront() {
                 >
                   <div className="store-card-top">
                     <span className="store-city">{store.city[locale]}</span>
-                    <span className="store-bar-time">{t.storesSection.pickupReady}</span>
+                    {isOpen ? (
+                      <span className="store-bar-time">{t.storesSection.pickupReady}</span>
+                    ) : (
+                      <span
+                        className="store-bar-time"
+                        style={{
+                          background: 'var(--gold-soft)',
+                          color: 'var(--gold-deep)',
+                        }}
+                      >
+                        {t.storeBar.comingSoon}
+                      </span>
+                    )}
                   </div>
                   <h3 className="store-name">{store.name[locale]}</h3>
                   <p className="store-address">
@@ -434,29 +494,64 @@ export function Storefront() {
                     {store.address[locale]}
                   </p>
                   <div className="store-card-bottom">
-                    <span>
-                      <Clock
-                        size={13}
-                        style={{ display: 'inline', marginInlineEnd: 5, verticalAlign: '-2px' }}
-                      />
-                      {store.hours}
-                    </span>
-                    <button
-                      type="button"
-                      className="store-change-btn"
-                      onClick={() => setSelectedStore(store)}
-                    >
-                      {isSelected ? t.storeBar.selected : t.storeBar.selectThisStore}
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <span>
+                        <Clock
+                          size={13}
+                          style={{ display: 'inline', marginInlineEnd: 4, verticalAlign: '-2px' }}
+                        />
+                        {store.hours}
+                      </span>
+                      <a
+                        href={store.mapsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 3,
+                          color: 'var(--gold-deep)',
+                          fontWeight: 600,
+                        }}
+                      >
+                        <span>{t.storeBar.itinerary}</span>
+                        <ExternalLink size={12} />
+                      </a>
+                    </div>
+                    {isOpen && (
+                      <button
+                        type="button"
+                        className="store-change-btn"
+                        onClick={() => setSelectedStore(store)}
+                      >
+                        {isSelected ? t.storeBar.selected : t.storeBar.selectThisStore}
+                      </button>
+                    )}
                   </div>
                 </div>
               );
             })}
           </div>
+
+          {!showAllStores &&
+            cityFilter === 'all' &&
+            storeSearch.trim() === '' &&
+            filteredStores.length > 12 && (
+              <div style={{ textAlign: 'center', marginTop: 28 }}>
+                <button
+                  type="button"
+                  id="show-all-stores-btn"
+                  className="btn-secondary"
+                  onClick={() => setShowAllStores(true)}
+                >
+                  {t.storeBar.showAllStores} ({filteredStores.length})
+                </button>
+              </div>
+            )}
         </div>
       </section>
 
-      {/* STORE PICKER MODAL */}
+      {/* STORE PICKER MODAL (ALL OPEN CLICK & COLLECT STORES) */}
       {storeModalOpen && (
         <div
           className="overlay"
@@ -466,7 +561,7 @@ export function Storefront() {
             if (e.target === e.currentTarget) setStoreModalOpen(false);
           }}
         >
-          <div className="modal-box" style={{ padding: 28, maxWidth: 680 }}>
+          <div className="modal-box" style={{ padding: 28, maxWidth: 760 }}>
             <button
               type="button"
               className="modal-close"
@@ -479,21 +574,61 @@ export function Storefront() {
               style={{
                 fontFamily: 'var(--font-display)',
                 fontSize: 28,
-                marginBottom: 18,
+                marginBottom: 14,
               }}
             >
-              {t.storeBar.chooseStoreTitle}
+              {t.storeBar.chooseStoreTitle} ({openDahabStores.length})
             </h2>
+
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 10,
+                marginBottom: 16,
+              }}
+            >
+              <div className="search-box" style={{ flex: 1, maxWidth: 'none' }}>
+                <Search size={16} />
+                <input
+                  type="search"
+                  className="search-input"
+                  placeholder={t.storeBar.searchStorePlaceholder}
+                  value={modalStoreSearch}
+                  onChange={(e) => setModalStoreSearch(e.target.value)}
+                />
+              </div>
+              <select
+                value={modalCityFilter}
+                onChange={(e) => setModalCityFilter(e.target.value)}
+                style={{
+                  padding: '10px 14px',
+                  borderRadius: 'var(--radius-pill)',
+                  border: '1px solid var(--border-strong)',
+                  background: 'var(--bg-alabaster)',
+                  fontSize: 13.5,
+                  fontWeight: 600,
+                }}
+              >
+                <option value="all">{t.storeBar.allCities}</option>
+                {storeCities.map((c) => (
+                  <option key={c.fr} value={c.fr}>
+                    {c[locale]} ({c.count})
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div
               style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
                 gap: 12,
-                maxHeight: '60vh',
+                maxHeight: '56vh',
                 overflowY: 'auto',
               }}
             >
-              {dahabStores.map((store) => {
+              {modalFilteredOpenStores.map((store) => {
                 const isSelected = store.id === selectedStore.id;
                 return (
                   <button

@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useShop, DemoOrder } from '@/context/ShopContext';
 import { moroccanCities } from '@/data/i18n';
-import { dahabStores } from '@/data/stores';
+import { openDahabStores } from '@/data/stores';
 import { formatMAD } from '@/data/catalog';
 
 type PaymentMethod = 'cmi' | 'cod';
@@ -434,15 +434,22 @@ export function CheckoutModal() {
                           id="checkout-store"
                           value={selectedStore.id}
                           onChange={(e) => {
-                            const found = dahabStores.find((s) => s.id === e.target.value);
+                            const found = openDahabStores.find((s) => s.id === e.target.value);
                             if (found) setSelectedStore(found);
                           }}
                         >
-                          {dahabStores.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.city[locale]} — {s.name[locale]}
-                            </option>
-                          ))}
+                          {Array.from(new Set(openDahabStores.map((s) => s.city.fr))).map((cityFr) => {
+                            const group = openDahabStores.filter((s) => s.city.fr === cityFr);
+                            return (
+                              <optgroup key={cityFr} label={group[0].city[locale]}>
+                                {group.map((s) => (
+                                  <option key={s.id} value={s.id}>
+                                    {s.name[locale]}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            );
+                          })}
                         </select>
                       </div>
 
